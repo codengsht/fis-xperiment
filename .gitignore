@@ -1,0 +1,12 @@
+# Build artifacts
+bin/
+dist/
+.aws-sam/
+*.zip
+
+# Go
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib

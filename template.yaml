@@ -1,0 +1,114 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  Serverless playground stack for FIS experiments using HTTP API, Lambda, and DynamoDB.
+
+Parameters:
+  TableName:
+    Type: String
+    Default: PlaygroundItems
+    Description: DynamoDB table name for item storage.
+  EnvironmentTag:
+    Type: String
+    Default: fis-playground
+    Description: Tag value applied to resources for FIS targeting.
+
+Globals:
+  Function:
+    Runtime: go1.x
+    Timeout: 5
+    MemorySize: 128
+    Architectures:
+      - arm64
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref TableName
+    Tags:
+      test: !Ref EnvironmentTag
+
+Resources:
+  ItemsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Ref TableName
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+      BillingMode: PAY_PER_REQUEST
+      Tags:
+        - Key: test
+          Value: !Ref EnvironmentTag
+
+  ItemsFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: ItemsTableAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:GetItem
+                Resource: !GetAtt ItemsTable.Arn
+      Tags:
+        - Key: test
+          Value: !Ref EnvironmentTag
+
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      Tags:
+        test: !Ref EnvironmentTag
+
+  ItemsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: playground-items-service
+      Description: Simple items service for FIS playground.
+      CodeUri: cmd/items/
+      Handler: main
+      Role: !GetAtt ItemsFunctionRole.Arn
+      Events:
+        PostItem:
+          Type: HttpApi
+          Properties:
+            Path: /items
+            Method: POST
+            ApiId: !Ref HttpApi
+        GetItem:
+          Type: HttpApi
+          Properties:
+            Path: /items/{id}
+            Method: GET
+            ApiId: !Ref HttpApi
+      Tags:
+        test: !Ref EnvironmentTag
+    Metadata:
+      BuildMethod: go1.x
+      BuildArchitecture: arm64
+
+Outputs:
+  ApiEndpoint:
+    Description: Invoke URL for the HTTP API
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com
+  ItemsTableName:
+    Description: DynamoDB table name
+    Value: !Ref ItemsTable
+  FunctionName:
+    Description: Lambda function name
+    Value: !Ref ItemsFunction
